@@ -10,6 +10,7 @@ from .gate import Rejected
 
 
 def transition(state, command):
+    (ROOT/'.scratch').mkdir(exist_ok=True)
     directory=Path(tempfile.mkdtemp(prefix='protocol-',dir=ROOT/'.scratch'))
     path=directory/'invocation.json'
     path.write_text(json.dumps({'state':state,'command':command}))

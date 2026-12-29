@@ -13,6 +13,20 @@ the preserved proof sources and recovery of historical artifacts. Scratch
 workspaces, runtime state and compilation products are excluded from the
 current tree.
 
+## Reuse-first GKM harness
+
+The [GKM search guide](docs/GKM_SEARCH.md) covers the two-round offline fixture
+and the live Gaussian profile. The exploration arm applies admitted Lean
+theorems to open premises, checks closed proof paths automatically, and changes
+its retry schedule when work stalls on the same obligation. The offline ledger
+tracks retained Lean source growth and checked reuse. Exact-root verification
+and independent correspondence review remain required for resolution.
+
+The [December Markov retry](research/markov-retry-20261228/README.md)
+completed two fresh exploration rounds. The harness admitted six Lean
+results, including an upper bound on the total degree of every reachable
+numerator. Conjecture 6.3 remains open.
+
 ## Current campaign: Gaussian-binomial quotient positivity
 
 The [Gaussian proof archive](research/gaussian-quotient-20261031/README.md)
@@ -29,8 +43,8 @@ part of the new proof archive.
 
 Fresh [reproduction on 1 November 2026](research/gaussian-quotient-20261031/checks/2026-11-01/SUMMARY.json) compiled and kernel-replayed all 26 modules and reproduced all eight original inspector artifacts.
 
-The Markov campaign is stopped and archived. Its dated accounts below describe
-historical progress rather than the active Gaussian goal.
+The original Markov campaign remains archived. Its dated accounts below
+predate the separate December retry.
 
 ## Concept-driver revision
 

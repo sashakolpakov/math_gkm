@@ -3,6 +3,10 @@ Graph closure is a planning aid; only a separately checked composition is math.
 """
 from .study_common import Invalid,digest
 
+class PlanningLimit(Invalid):
+    """A bounded composition could not be constructed."""
+
+
 def graph(state,contract):
     root=dict(constant=contract['root_declaration'],module=contract['root_file'][:-5].replace('/','.'),
               context=contract['root_sha256'],status='open')
@@ -30,9 +34,12 @@ def prepare(dag,item):
     if not ids or len(set(ids))!=len(ids): raise Invalid('distinct nonempty premises required')
     adjacency={k:[p for e in v for p in e['premises']] for k,v in dag['edges'].items()}
     adjacency.setdefault(target,[]).extend(ids)
+    visited=set()
     def visit(k,path):
         if k in path: raise Invalid('residual cycle')
+        if k in visited: return
         for p in adjacency.get(k,[]): visit(p,path|{k})
+        visited.add(k)
     visit(target,set())
     return target,ids,[{'id':k,'statement':dag['nodes'][k]['constant'],
         'existing_constant':dag['nodes'][k]['constant']} for k in known]+[{'id':r['id'],'statement':r['statement']} for r in residuals]
@@ -48,7 +55,7 @@ def composition(dag,state,target='root'):
     def plan(k,path):
         nonlocal visits
         visits+=1
-        if visits>4096: raise Invalid('composition planning bound; no mathematical conclusion')
+        if visits>4096: raise PlanningLimit('composition planning bound; no mathematical conclusion')
         if k in path: raise Invalid('residual cycle')
         node=dag['nodes'][k]
         if node.get('proof'):
@@ -56,13 +63,15 @@ def composition(dag,state,target='root'):
         edges=dag['edges'].get(k,[])
         if edges:
             choices=[]
-            for edge in reversed(edges):
+            for edge in (edges if 'gkm' in state else reversed(edges)):
                 children=[plan(p,path|{k}) for p in edge['premises']]
                 leaves=list(dict.fromkeys(p for c in children for p in c[1]))
                 used=[edge['id']]+[p for c in children for p in c[2]]
                 imports=[edge['module']]+[p for c in children for p in c[3]]
                 routes=[dict(target=k,edge=edge['id'],premises=edge['premises'])]+[p for c in children for p in c[4]]
                 choices.append(('('+edge['proof']+' '+conjunction([c[0] for c in children])+')',leaves,used,imports,routes))
+                if 'gkm' in state and not leaves:
+                    return choices[-1]  # first closed route in admission order
             # Prefer a closed alternate route. Open-leaf count is a syntactic
             # planning tie-break, never a scalar research reward/difficulty claim.
             return min(choices,key=lambda c:(len(c[1]),len(c[2])))

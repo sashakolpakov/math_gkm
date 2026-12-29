@@ -1,0 +1,66 @@
+{
+  "scope": "Summary of the two-round exploration. The receipt digests refer to original local checks. No full proof was admitted.",
+  "model": "gpt-6.1-sol",
+  "status": "finite_budget_finished; root_open",
+  "rounds": 2,
+  "calls": 6,
+  "root_sha256": "8b8408e5cae9822fe0969afd4a70b408d48e69f750dffb88c253dba8ef167dbe",
+  "source_sha256": "94e9dfc086508b6afbb4a02da00b3f83efd22a8ff8e8ba270fef4acd7f0e1db9",
+  "admissions": [
+    {
+      "id": "markov-v2-r02-final-compensation-witness",
+      "kind": "mathematical_claims",
+      "declaration": "MathGKM.Markov.V2R02Final.compensation_witness",
+      "receipt_sha256": "335dcb012437ad33005f76272875dba3160d2821ccdbca89d52c053318150c64"
+    },
+    {
+      "id": "markov-v2-r02-final-conditional-boundary-diagonal",
+      "kind": "mathematical_claims",
+      "declaration": "MathGKM.Markov.V2R02Final.boundary_diagonal",
+      "receipt_sha256": "b74b12f7a4a9cd397c808207a4d083817177c3309203f7eeaa6af891127ed5b9"
+    },
+    {
+      "id": "markov-v2-r02-final-defect-identity",
+      "kind": "mathematical_claims",
+      "declaration": "MathGKM.Markov.V2R02Final.defect_sub",
+      "receipt_sha256": "ae3bf1b8b37b541121d00cbf430786efff8fa8caf814c80d393d01e8668c43a9"
+    },
+    {
+      "id": "markov-v2-r02-final-frame-arithmetic",
+      "kind": "mathematical_claims",
+      "declaration": "MathGKM.Markov.V2R02Final.reachable_arithmetic",
+      "receipt_sha256": "6b5acb50002c5b29b8035b87d1781f1af6d02ffbad2465f19d20214213ab7d93"
+    },
+    {
+      "id": "markov-v2-r02-final-reachable-support",
+      "kind": "mathematical_claims",
+      "declaration": "MathGKM.Markov.V2R02Final.reachable_support",
+      "receipt_sha256": "8f5fbe1cca3f4c8aa1a6c8544d0cab44b0fe1fe53f41fdcaf367afc31860bf09"
+    },
+    {
+      "id": "markov-v2-r02-final-root-boundary-reduction",
+      "kind": "reductions",
+      "declaration": "MathGKM.Markov.V2R02Final.root_from_residuals",
+      "receipt_sha256": "b0d796d5b26970869e9483b6aae3174ef64c39cbaae2a647eeed0f2bba7740d5"
+    }
+  ],
+  "remaining_obligations": [
+    "markov-v2-r02-final-all-top-formula",
+    "markov-v2-r02-final-horizontal-vertical",
+    "markov-v2-r02-final-interior-diagonal"
+  ],
+  "automatic_applications": [
+    {
+      "id": "gkm-c096e74dab7e3477dc9ff32c5116ed3df7f2ce82a6195cec55ff5e6f73bc5ec8",
+      "checked": false,
+      "stage": "compile",
+      "receipt_sha256": "14ff80b0eb2879f2cfdb36347b25f2a83396b66306d2f91f010e7a2e7e1a2925"
+    },
+    {
+      "id": "gkm-f75e5dd0990baedd3e35cc319a683bd98186c801cb57e1c3465e9254c15be78d",
+      "checked": false,
+      "stage": "compile",
+      "receipt_sha256": "2f549e9e0cfba4dfb40cd62dfdce17d659a37dc87cef22864ddfc81ef251ea51"
+    }
+  ]
+}

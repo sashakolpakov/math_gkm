@@ -201,7 +201,12 @@ def _obligations(remaining, dag, source, files, contract, records):
         _need(value['status'] in ('open', 'checked') and
               (value['status'] == 'checked') == ('discharge' in value), 'residual discharge status')
         if 'discharge' in value:
-            _need(value['discharge'] in records and identifier in records[value['discharge']]['proposal'].get('discharges', []), 'discharge reference')
+            proof = records.get(value['discharge'], {})
+            route = proof.get('composition', {})
+            _need((proof.get('kind') == 'mathematical_claims' and
+                   identifier in proof['proposal'].get('discharges', [])) or
+                  (proof.get('kind') == 'compositions' and route.get('target') == identifier
+                   and route.get('open_leaves') == []), 'discharge reference')
     if dag is None:
         _need(not records and not remaining, 'missing constructor DAG')
         return

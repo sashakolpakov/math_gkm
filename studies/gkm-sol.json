@@ -1,0 +1,23 @@
+{
+  "transport": "live",
+  "model": "gpt-6.1-sol",
+  "rounds": 12,
+  "episode_rounds": 2,
+  "invention_rounds": 1,
+  "call_seconds": 1800,
+  "adaptation_seconds": 1800,
+  "validation_seconds": 1800,
+  "arm_seconds": 360000,
+  "max_calls": 84,
+  "meta_calls": 72,
+  "policy_trials": 0,
+  "knowledge_checks_per_round": 6,
+  "gkm_reuse_checks": 2,
+  "proposal_repairs": 1,
+  "concept_driver": {
+    "enabled": true,
+    "min_horizon_rounds": 2,
+    "max_horizon_rounds": 4,
+    "max_ordinary_rounds": 2
+  }
+}

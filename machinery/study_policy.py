@@ -85,6 +85,8 @@ def initial(mode, protocol=None):
     from .study_methods import validate_config as method_config
     if mode == 'exploration' and method_config((protocol or {}).get('method_learning'))['enabled']:
         state['method_plans'] = {}
+    if mode == 'exploration' and (protocol or {}).get('gkm_reuse_checks'):
+        state['gkm'] = []
     return state
 
 def request(state, round_index, protocol, role='researcher'):
@@ -370,6 +372,20 @@ Executable instructions: select_obligation {id}; reuse_library {ids}; allocate {
     else:
         schema = 'Selector payload: {choice:"incumbent" or "candidate",reason,evidence:[{path,sha256}]}.'
     if req['role'] in ('proposer', 'researcher'):
+        if req.get('gkm'):
+            extra += (
+                '\nGKM reuse first. Inspect gkm.goal, working_sources and recent_attempts. '
+                'Try applying the admitted exports in knowledge and components with minimal glue before inventing '
+                'new machinery. Explain in summary what transfers or which exact premise blocks reuse. '
+                'Use dependencies and required_constants to check actual reuse. Prefer a proof or refutation '
+                'of the unchanged root. Otherwise target a connected open premise via discharges, or propose '
+                'a checked reduction with explicit premises. A different route is allowed. '
+                'The controller tries matching admitted claims and closed compositions after each round. '
+                'If the root already has proof_id, inspect its export and prepare completion with the '
+                'actual module, declaration and a correspondence file addressing the contract. '
+                'Only the independent completion gate resolves the problem. '
+                'On a reset start afresh from retained sources. On a warm retry inspect your own drafts and '
+                'failed checks before revising. Respect protected concept horizons throughout.')
         extra += (' Read research_feedback: its source_review is fallible mathematical diagnosis; '
                   'comparison aggregates describe measured transfer only when valid. Operational limits '
                   'and invalid comparisons are inconclusive. Use findings to revise your next choices; '

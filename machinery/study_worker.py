@@ -100,6 +100,7 @@ def command(job, spec):
     env = {'PATH': '/opt/homebrew/bin:/Users/sasha/.elan/bin:/usr/bin:/bin:/usr/sbin:/sbin',
         'HOME': '/Users/sasha', 'LANG': 'en_US.UTF-8', 'GIT_CONFIG_NOSYSTEM': '1',
         'GIT_CONFIG_GLOBAL': '/dev/null', 'TMPDIR': str(workspace/'.scratch')}
+    env['TMPPREFIX'] = str(workspace/'.scratch/zsh')
     write(job/'tool-environment.json', env)
     argv = ['/opt/homebrew/bin/codex', '--no-daemon', '-a', 'never', 'exec',
         '--model', spec['model'], '--ephemeral', '--ignore-user-config',

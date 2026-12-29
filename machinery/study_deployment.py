@@ -177,15 +177,21 @@ def reuse_deployment(binding):
     }
 
 
-def preflight(directory, seconds=1200):
+def preflight(directory, seconds=1200, *, total_seconds=None):
+    """Share one setup deadline across the controls, retaining a per-control cap."""
     directory = Path(directory).resolve()
     if (not directory.is_relative_to(ROOT) or directory == ROOT or
         directory.exists() or type(seconds) is not int or not 10 <= seconds <= 1800):
-        raise Invalid('fresh local output and 10..1800 second total preflight bound required')
+        raise Invalid('fresh local output and 10..1800 second control bound required')
+    if total_seconds is None:
+        total_seconds = seconds
+    if type(total_seconds) is not int or not seconds <= total_seconds <= 7200:
+        raise Invalid('total deployment budget must cover one control and be at most 7200 seconds')
     directory.mkdir(parents=True)
     start = time.monotonic()
     report = {'schema': 'math-gkm.deployment-preflight.v1', 'ready': False,
-        'neutral': True, 'hosted_model_calls': 0, 'budget_seconds': seconds,
+        'neutral': True, 'hosted_model_calls': 0, 'budget_seconds': total_seconds,
+        'control_limit_seconds': seconds,
         'started': time.time(), 'probes': [], 'host': {'system': platform.system(),
             'release': platform.release(), 'machine': platform.machine()},
         'accounting': 'separate infrastructure setup overhead; unchanged frozen arm opportunities',
@@ -193,10 +199,10 @@ def preflight(directory, seconds=1200):
         'scope': 'neutral deployed-path observations requiring independent review; no host refinement or continuation proof'}
 
     def remaining():
-        left = seconds-(time.monotonic()-start)
+        left = total_seconds-(time.monotonic()-start)
         if left <= 0:
             raise Invalid('preflight total time budget exhausted')
-        return left
+        return min(seconds, left)
 
     try:
         report.update(deployment_identity())
@@ -312,8 +318,8 @@ def preflight(directory, seconds=1200):
     return report
 
 
-def require_deployment(directory, seconds=1200):
-    report = preflight(directory, seconds=seconds)
+def require_deployment(directory, seconds=1200, *, total_seconds=None):
+    report = preflight(directory, seconds=seconds, total_seconds=total_seconds)
     if not report['ready']:
         raise Invalid('deployment preflight failed before research calls; inspect '+str(directory/'result.json'))
     return {'receipt': str(directory/'receipt.json'), 'receipt_sha256': sha(directory/'receipt.json'),
@@ -341,9 +347,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--seconds', type=int, default=1200)
+    parser.add_argument('--setup-seconds', type=int,
+        help='Total preflight budget up to 7200s. Each control stays within --seconds.')
     args = parser.parse_args()
     try:
-        result = preflight(args.out, args.seconds)
+        result = preflight(args.out, args.seconds, total_seconds=args.setup_seconds)
     except Invalid as exc:
         print(str(exc), file=sys.stderr)
         return 2

@@ -1,0 +1,56 @@
+{
+  "scope": "Model-free GKM trial. This is a summary of retained local receipts, not a portable proof bundle.",
+  "local_directory": ".scratch/markov-local-rhas2q0y",
+  "sha256": {
+    "MathGKM/Markov.lean": "8b8408e5cae9822fe0969afd4a70b408d48e69f750dffb88c253dba8ef167dbe",
+    "research/markov-retry-20261228/formal/WordHeight.lean": "f6be44038e8651519573777c9f232d2151d3b24465ecd0acf2a4db1b0a5ee286",
+    "research/markov-retry-20261228/AtFloor.lean": "28b6c149207fee9ca947e97b00eedb89857394d55b33e3683abbac1c7e595e85",
+    "research/markov-retry-20261228/local_replay.py": "9038cb269733ccf3fa28894510b5b4aa0aca67bf7e4aaa2d4e7b2004093a8f8b"
+  },
+  "hosted_calls": 0,
+  "frontier": "word-height",
+  "checks": [
+    {
+      "checked": true,
+      "kind": "reductions",
+      "knowledge_attempt": "floor-reduction",
+      "receipt_hash": "2658d14e510730fbf8a70a73ade51ef5725492a085039858e0863192355dbaa5",
+      "status": "checked_exact_obligation_and_interfaces",
+      "stage": "complete",
+      "time_cap_seconds": 1800,
+      "elapsed_process_seconds": 1451.07,
+      "compile_ok": 5,
+      "replay_ok": 5,
+      "inspection_returncode": 0,
+      "termination": null
+    },
+    {
+      "checked": true,
+      "kind": "mathematical_claims",
+      "knowledge_attempt": "height-theorem",
+      "receipt_hash": "19bdceef6e3fdb26313f6a3935885a5fdb6dc4bc092e6d4613150d83549ca662",
+      "status": "checked_exact_obligation_and_interfaces",
+      "stage": "complete",
+      "time_cap_seconds": 1800,
+      "elapsed_process_seconds": 1490.25,
+      "compile_ok": 5,
+      "replay_ok": 5,
+      "inspection_returncode": 0,
+      "termination": null
+    },
+    {
+      "checked": false,
+      "kind": "mathematical_claims",
+      "knowledge_attempt": "gkm-0d5430849fdf2958b087ecaa0a81c5aa3a34cceeca9de856dd269da559077458",
+      "receipt_hash": "4264f0980cfde88a32e08e4a8a379eb72506c7a6a27200aeb110dccc2dab5b96",
+      "status": "validator_infrastructure_failure",
+      "stage": "trusted_premise_inspection",
+      "time_cap_seconds": 1800,
+      "elapsed_process_seconds": 1799.94,
+      "compile_ok": 8,
+      "replay_ok": 8,
+      "inspection_returncode": -9,
+      "termination": "timeout"
+    }
+  ]
+}

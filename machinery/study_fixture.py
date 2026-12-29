@@ -90,7 +90,17 @@ def main(job):
         if spec.get('fixture_connected') and spec['role'] == 'researcher':
             if read(workspace/'contract.json')['id'] != 'neutral-mechanism-fixture-v1':
                 raise ValueError('connected mechanism fixture requires the neutral contract')
-            if r == 0:
+            if spec.get('fixture_gkm'):
+                # Deliberately omit discharges and compositions. Only automatic
+                # reuse can connect this separately checked lemma to the goal.
+                statement = '∀ n : Nat, n = n'
+                if r == 0:
+                    payload['reductions'] = [{'id': 'fixture-edge', 'module': 'MathGKM.HarnessFixture',
+                        'residuals': [{'id': 'fixture-leaf', 'statement': statement}], 'term': 'fun h => h'}]
+                elif r == 1:
+                    payload['mathematical_claims'] = [{'id': 'fixture-leg', 'module': 'MathGKM.HarnessFixture',
+                        'statement': '∀ (α : Type) (x : α), x = x', 'term': 'fun _ _ => rfl'}]
+            elif r == 0:
                 (workspace/'MathGKM/RetainedFailedDraft.lean').write_text('import Lean\nthis is a retained invalid draft\n')
                 payload['fiber_gluings'] = [{'id': 'fixture-family', 'module': 'MathGKM.ResearchSemantics',
                     'base': 'Nat', 'extended': 'Nat', 'map': 'fun n : Nat => n',

@@ -2,8 +2,8 @@
 import copy
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
+from tests.planner_fixture import PlannerFixture
 
 from machinery import study, study_policy as policy
 from machinery.study_common import ROOT, Invalid, digest, read, sha, write
@@ -121,7 +121,7 @@ class ReportContract008(unittest.TestCase):
             original['findings'] = [dict(reference='source.txt', observation='neutral', uncertainty='open')]
             corrected = copy.deepcopy(original); corrected['findings'] = []
             receipts = {}; hashes = {}; calls = []; charged = []
-            arm = SimpleNamespace(root=base, p=study.DEFAULT)
+            arm = PlannerFixture(root=base, p=study.DEFAULT)
             def external_role(key, role, req, workspace=None, readonly=False):
                 if role == 'researcher':
                     self.assertTrue((base / 'jobs/plan-repair-1/validated-plan.json').exists())
@@ -138,10 +138,8 @@ class ReportContract008(unittest.TestCase):
                     self.assertEqual(feedback['receipt_hash'], digest(receipts['plan']))
                     self.assertEqual(feedback['invalid_receipt_sha256'], sha(base / 'jobs/plan/invalid-plan.json'))
                 calls.append((key, role, copy.deepcopy(req))); charged.append(study.DEFAULT['call_seconds'])
-                receipt = dict(outcome='completed', payload=payload, request_id=key, role=role,
-                               transport='synthetic-external-role', elapsed_seconds=0)
                 job = base / 'jobs' / key
-                write(job / 'final.json', dict(payload_json=payload)); write(job / 'receipt.json', receipt)
+                receipt = arm.respond(key, req, workspace, payload)
                 receipts[key] = copy.deepcopy(receipt)
                 hashes[key] = (sha(job / 'final.json'), sha(job / 'receipt.json'))
                 return receipt
@@ -165,11 +163,11 @@ class ReportContract008(unittest.TestCase):
 
     def test_unclassified_errors_keep_generic_safe_feedback(self):
         self.assertIsNone(policy.report_diagnostic(Invalid('PRIVATE evaluator text')))
-        arm = SimpleNamespace(root=self.base, p=study.DEFAULT)
+        arm = PlannerFixture(root=self.base, p=study.DEFAULT)
         calls = []
         def call(key, role, req, *args):
             calls.append(copy.deepcopy(req))
-            return dict(outcome='completed', payload={'agenda': False} if len(calls) == 1 else plan())
+            return arm.respond(key, req, self.base, {'agenda': False} if len(calls) == 1 else plan())
         arm.call = call
         study.Arm.plan_with_repair(arm, 'generic', {}, policy.initial('exploration'), self.base, 0, study.DEFAULT)
         self.assertNotIn('diagnostic', calls[1]['repair'])

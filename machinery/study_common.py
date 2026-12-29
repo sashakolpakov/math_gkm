@@ -178,10 +178,20 @@ def verify_snapshot(target):
         raise Invalid('frozen solver artifact changed')
     return m
 
+def _packages():
+    """A clean source checkout can run Lean-core fixtures without Lake."""
+    packages = ROOT/'.lake/packages'
+    try:
+        return list(packages.iterdir())
+    except FileNotFoundError:
+        if packages.is_symlink():
+            raise
+        return []
+
 def dependencies(workspace):
     target = workspace/'.lake/packages'
     target.mkdir(parents=True, exist_ok=True)
-    for p in (ROOT/'.lake/packages').iterdir():
+    for p in _packages():
         if not (target/p.name).exists():
             (target/p.name).symlink_to(p.resolve(), target_is_directory=True)
 
@@ -239,7 +249,7 @@ def dependency_identity():
     """
     from .trust import CORE, LEAN, CHECKER
     roots = {'lean-core': CORE}
-    roots.update({p.name: p.resolve()/'.lake/build/lib/lean' for p in (ROOT/'.lake/packages').iterdir()})
+    roots.update({p.name: p.resolve()/'.lake/build/lib/lean' for p in _packages()})
     result = {'binaries': {str(p): sha(p) for p in (LEAN, CHECKER)}, 'trees': {}}
     for name, directory in roots.items():
         files = {str(p.relative_to(directory)): sha(p) for p in directory.rglob('*')
@@ -260,3 +270,5 @@ def authorize_live(contract):
         record.get('implementation_sha256') != digest(implementation()) or
         record.get('user_explicit_ok') is not True):
         raise Invalid('live authorization does not bind this reviewed contract and implementation')
+    if not (ROOT/'.lake/packages').is_dir():
+        raise Invalid('live research requires the pinned Lake dependencies')

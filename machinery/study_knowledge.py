@@ -219,7 +219,6 @@ def _ingest_batch(arm, state, report, workspace, directory):
             target_file.parent.mkdir(parents=True, exist_ok=True)
             if target_file.exists() and target_file.read_text()!=checked['target_source']:
                 raise Invalid('generated frozen target binding conflict')
-            atomic_text(target_file,checked['target_source'])
             exported = wrapper(task, solution)
             exports = []
             for old, new in [('StudyObligation', 'obligation'), ('StudyInterface', 'interface'), ('StudyTransport', 'transport')]:
@@ -229,6 +228,7 @@ def _ingest_batch(arm, state, report, workspace, directory):
             target_path = inside(workspace, module_path)
             if target_path.exists() and target_path.read_text() != exported:
                 raise Invalid('generated component binding conflict')
+            atomic_text(target_file,checked['target_source'])
             atomic_text(target_path,exported)
             record = {'id': identifier, 'kind': kind, 'proposal_hash': digest(item),
                 'proposal': copy.deepcopy(item), 'task': task, 'receipt_hash': digest(checked),
@@ -275,10 +275,23 @@ def _ingest_batch(arm, state, report, workspace, directory):
                 record['relevance'] = 'checked composed path; open antecedents retained'
                 if not composition['open_leaves']:
                     node=dag['nodes'][composition['target']]
-                    node.update(proof=exports[0],proof_id=identifier,proof_module=record['export_module'],status='checked')
+                    if 'gkm' not in state or not node.get('proof'):
+                        node.update(proof=exports[0],proof_id=identifier,proof_module=record['export_module'],status='checked')
+                        if composition['target'] in state['remaining_obligations']:
+                            state['remaining_obligations'][composition['target']].update(
+                                status='checked', discharge=identifier)
             # Close only exactly matching explicit propositions, never a metric.
             if kind == 'mathematical_claims':
+                root = dag['nodes']['root']
+                if ('gkm' in state and not root.get('proof') and not item.get('discharges')
+                        and task['statement'] == root['constant']):
+                    # A checked term against the named constant is available for
+                    # completion. This does not set the controller's resolution.
+                    root.update(proof=exports[0], proof_id=identifier,
+                                proof_module=record['export_module'], status='checked')
                 for rid in item.get('discharges', []):
+                    if 'gkm' in state and dag['nodes'][rid].get('proof'):
+                        continue
                     state['remaining_obligations'][rid].update(status='checked', discharge=identifier)
                     if rid in dag['nodes']:
                         index=item['discharges'].index(rid)+1

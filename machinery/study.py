@@ -30,7 +30,7 @@ DEFAULT = {'schema': 'math-gkm.study.v2', 'transport': 'fixture',
     'validation_seconds': 600, 'failure_limit': 3, 'fixture_policy_trial': False,
     'fixture_behavior': 'normal', 'ablations': [], 'fixture_connected': False,
     'knowledge_checks_per_round': 6, 'proposal_repairs': 1, 'concept_driver': None,
-    'method_learning': None}
+    'method_learning': None, 'gkm_reuse_checks': 0}
 
 def public_receipt(receipt):
     """Evaluation answers and compiler diagnostics never enter research roles."""
@@ -43,7 +43,8 @@ def public_comparison(result):
 
 def episode_envelope(p, count, tasks):
     evaluation = paired_evaluation_seconds(p, tasks) if tasks else 0
-    result = {'research': (count*((1+2*(1+p['proposal_repairs']))*p['call_seconds'] + (p['knowledge_checks_per_round']+1)*p['validation_seconds']), (1+2*(1+p['proposal_repairs']))*count, 2*(1+p['proposal_repairs'])*count),
+    checks = p['knowledge_checks_per_round'] + p.get('gkm_reuse_checks', 0) + 1
+    result = {'research': (count*((1+2*(1+p['proposal_repairs']))*p['call_seconds'] + checks*p['validation_seconds']), (1+2*(1+p['proposal_repairs']))*count, 2*(1+p['proposal_repairs'])*count),
               'evaluation': (evaluation, 2 if tasks else 0, 0),
               'review': (2*p['call_seconds'], 2, 2)}
     from .study_methods import validate_config
@@ -70,8 +71,11 @@ def validate_commitment(p, tasks=0, final_tasks=0):
             raise Invalid('impossible episode through evaluation/review: '+limit)
 
 def validate_protocol(p):
-    if not set(DEFAULT)-{'concept_driver', 'method_learning'} <= set(p) <= set(DEFAULT) or p['schema'] != DEFAULT['schema']:
+    if not set(DEFAULT)-{'concept_driver', 'method_learning', 'gkm_reuse_checks'} <= set(p) <= set(DEFAULT) or p['schema'] != DEFAULT['schema']:
         raise Invalid('protocol keys/schema mismatch')
+    reuse = p.get('gkm_reuse_checks', 0)
+    if type(reuse) is not int or not 0 <= reuse <= 8:
+        raise Invalid('gkm_reuse_checks must be an integer from 0 through 8')
     if p['transport'] not in ('fixture', 'live'):
         raise Invalid('only explicitly selected fixture or live transport')
     validate_model(p['model'])
@@ -130,13 +134,17 @@ def validate_suite(suite, contract=None):
     if suite['tasks'] and (not suite['selector'] or not suite['selection_basis']):
         raise Invalid('suite selection provenance required')
 
-def freeze(directory, config=None, suite=None, contract=None, curation=None):
+def freeze(directory, config=None, suite=None, contract=None, curation=None, *, setup_seconds=1800):
     setup_start = time.monotonic()
     directory = Path(directory).resolve()
     if not directory.is_relative_to(ROOT) or directory == ROOT:
         raise Invalid('study must be a fresh directory inside this workspace')
     p = {**DEFAULT, **(config or {})}
     validate_protocol(p)
+    if type(setup_seconds) is not int or not 1800 <= setup_seconds <= 7200:
+        raise Invalid('setup_seconds must be an integer from 1800 through 7200')
+    if setup_seconds != 1800 and p['transport'] != 'live':
+        raise Invalid('only live studies use the deployment setup budget')
     contract = copy.deepcopy(contract or clean_contract())
     from .completion import NAME
     from .study_common import inside
@@ -178,7 +186,8 @@ def freeze(directory, config=None, suite=None, contract=None, curation=None):
     deployment = None
     if p['transport'] == 'live':
         from .study_deployment import require_deployment
-        deployment = require_deployment(directory/'deployment-preflight', seconds=1800)
+        budget = {} if setup_seconds == 1800 else {'total_seconds': setup_seconds}
+        deployment = require_deployment(directory/'deployment-preflight', seconds=1800, **budget)
     seed = directory/'seed'
     seed.mkdir()
     seed_files = list(dict.fromkeys([x for x in SEED if x != 'MathGKM/Markov.lean'] +
@@ -261,6 +270,9 @@ def verify(directory):
         state = load_state(arm/'state.json')
         if state['seal_hash'] != digest(seal):
             raise Invalid('seal/state binding mismatch')
+        if mode == 'exploration' and read(directory/'protocol.json').get('gkm_reuse_checks'):
+            from .study_gkm import verify_journal
+            verify_journal(arm, state)
         for name, expected in seal['seed'].items():
             if sha(arm/'workspace'/name) != expected:
                 raise Invalid('protected arm seed changed')
@@ -475,9 +487,17 @@ class Arm:
             'seconds': seconds, 'output_bytes': self.p['output_bytes'], 'stop': str(self.study/'STOP.json'),
             'fixture_policy_trial': self.p['fixture_policy_trial'], 'fixture_behavior': self.p['fixture_behavior'],
             'fixture_connected': self.p['fixture_connected']}
+        if self.p['transport'] == 'fixture' and self.p.get('gkm_reuse_checks'):
+            spec['fixture_gkm'] = True
         spec['retained_sources'] = {p: h for record in
             list(req.get('knowledge', {}).values()) + list(req.get('components', {}).values())
             for p, h in record['source_files'].items()}
+        if 'gkm' in req:
+            if inventory(workspace) != req['gkm']['working_sources']:
+                raise Invalid('GKM working sources changed before dispatch')
+            # Include source correspondence/provenance supplied with the goal.
+            spec['retained_sources'].update({name: hashed for name, hashed in
+                read(self.study/'seal.json')['seed'].items() if name in req['gkm']['working_sources']})
         if research_context is not None:
             spec.update(snapshot_context_schema=req['snapshot_context_schema'],
                         research_notes=req['research_notes'],
@@ -724,7 +744,8 @@ class Arm:
         count = min(self.p['episode_rounds'], self.p['rounds']-first)
         key = 'episode-research-'+str(first)
         if key not in self.s.get('budget_pools', {}):
-            pools = episode_envelope(self.p, count, assessment_tasks(self.study, self.p))
+            funding = self.p if self.mode == 'exploration' else {**self.p, 'gkm_reuse_checks': 0}
+            pools = episode_envelope(funding, count, assessment_tasks(self.study, self.p))
             end = first+count
             entries = {key: pools['research'],
                 'paired-evaluation-episode-'+str(end): pools['evaluation'],
@@ -778,18 +799,32 @@ class Arm:
 
     def _research_round(self):
         r = self.s['round']
-        self.archive_sources()
+        from . import study_gkm
         transaction = self.root/'rounds'/f'{r:04d}'
         if not (transaction/'start.json').exists():
-            write(transaction/'start.json', {'research': self.s['research'], 'source': inventory(self.workspace)})
+            research = copy.deepcopy(self.s['research'])
+            start = {'research': research}
+            if 'gkm' in research:
+                from .gkm_workspace import prepare_workspace
+                from .residual_dag import graph
+                graph(research, read(self.workspace/'contract.json'))
+                start['gkm'] = study_gkm.schedule(research, self.p['call_seconds'])
+                prepare_workspace(self, transaction, start['gkm']['reset'])
+            else:
+                self.archive_sources()
+            write(transaction/'start.json', {**start, 'source': inventory(self.workspace)})
         start = read(transaction/'start.json')
         req = policy.request(start['research'], r, self.p)
+        if 'gkm' in start:
+            study_gkm.attach(req, start['research'], start['gkm'], start['source'])
         staged, commitment = self.plan_with_repair(f'plan-{r:04d}', req, start['research'], self.workspace, r, self.p)
         self.protect_concept_horizon(commitment)
         req = policy.request(staged, r, self.p)
+        if 'gkm' in start:
+            study_gkm.attach(req, staged, start['gkm'], start['source'])
         req.update(committed_trial=commitment['trial'], prospective_binding=digest(commitment),
                    commitment=commitment)
-        from .study_knowledge import SCHEMAS, ingest
+        from .study_knowledge import SCHEMAS
         req['checked_submission_schemas'] = SCHEMAS
         result = self.call(f'round-{r:04d}', 'researcher', req,
                            seconds=req.get('execution_budget',{}).get('tool_seconds'))
@@ -798,12 +833,15 @@ class Arm:
             [packet['reference'] for packet in req['research_feedback']['history']])
         updated = copy.deepcopy(staged)
         updated['execution_budget'] = req.get('execution_budget',{})
+        valid_report = False
         if result['outcome'] == 'completed':
             from .study_reports import accept_report
-            accept_report(self, updated, result['payload'], self.workspace, transaction/'checks', r, self.p, commitment)
+            valid_report = accept_report(self, updated, result['payload'], self.workspace, transaction/'checks', r, self.p, commitment)
         else:
             updated['observations'].append({'round': r, 'outcome': result['outcome'],
                 'meaning': 'failure within budget; no unprovability conclusion'})
+        if 'gkm' in start:
+            study_gkm.finish(self, transaction, start, updated, result, valid_report)
         from .study_bridge import observation
         observation(self, 'research-report-and-checked-knowledge', start['research'], updated,
                     {'receipt': digest(result), 'commitment': digest(commitment)})
@@ -819,6 +857,10 @@ class Arm:
             from .study_completion import check
             checked = check(self, claim)
             write(self.root/f'completion-claims/round-{r:04d}.json', {'claim': claim, 'result': checked})
+            if 'gkm' in start and checked.get('lean_exact_root_checked') and not checked['resolved']:
+                # Keep the exact workspace intact until the independent audit.
+                self.s['pending_correspondence'] = {'claim': claim, 'bundle_hash': checked['bundle_hash'],
+                    'round': r}
         target = self.root/'snapshots'/f'round-{r:04d}'
         if not target.exists():
             from . import snapshot_routing
@@ -1200,7 +1242,7 @@ class Arm:
         return result
 
 
-    def run(self):
+    def run(self, *, resume=False):
         if self.s['resolution']:
             from .study_completion import terminal
             terminal(self)
@@ -1209,6 +1251,12 @@ class Arm:
             authorize_live(read(self.workspace/'contract.json'))
         while self.s['active'] or any(str(p) not in self.s['receipts'] for p in (self.root/'jobs').glob('*') if p.is_dir()):
             self.recover()
+        if self.s.get('pending_correspondence'):
+            if not resume:
+                self.s['status'] = 'awaiting_independent_correspondence'
+                self.save()
+                return
+            self.s.setdefault('deferred_correspondence', []).append(self.s.pop('pending_correspondence'))
         self.s['status'] = 'running'
         self.save()
         while self.s['round'] < self.p['rounds'] or self.s['phase'] == 'review':
@@ -1227,6 +1275,9 @@ class Arm:
                     self.s['status'] = 'mathematically_resolved'
                     break
                 verify(self.study)
+                if self.s.get('pending_correspondence'):
+                    self.s['status'] = 'awaiting_independent_correspondence'
+                    break
             except Invalid as exc:
                 self.s['status'] = 'stopped' if self.stopped() else 'bounded_or_blocked'
                 self.s['reason'] = str(exc)
@@ -1256,6 +1307,16 @@ def status(directory):
     for mode in ('baseline', 'exploration'):
         s = load_state(directory/'arms'/mode/'state.json')
         result['arms'][mode] = {k: s[k] for k in ('status', 'round', 'calls', 'meta_calls', 'seconds', 'active', 'phase', 'resolution')}
+        journal = s['research'].get('gkm')
+        if journal:
+            result['arms'][mode]['gkm'] = journal[-1]
+            node = s['research']['proposition_dag']['nodes']['root']
+            if node.get('proof_id') and not s['resolution']:
+                result['arms'][mode]['root_candidate'] = {
+                    'module': node['proof_module'], 'declaration': node['proof'],
+                    'status': 'library proof only; exact completion and correspondence required'}
+        if s.get('pending_correspondence') and not s['resolution']:
+            result['arms'][mode]['pending_correspondence'] = s['pending_correspondence']
         if s['status'] == 'running' and not active:
             result['arms'][mode]['status'] = 'interrupted; recover without replay'
     return result
@@ -1268,6 +1329,8 @@ def main():
     f.add_argument('--config', type=Path)
     f.add_argument('--suite', type=Path)
     f.add_argument('--contract', type=Path)
+    f.add_argument('--setup-seconds', type=int, default=1800,
+        help='Live deployment setup budget, 1800..7200s. Each control remains capped at 1800s.')
     for command in ('run', 'recover', 'status', 'stop', 'evaluate'):
         p = sub.add_parser(command)
         p.add_argument('--study', type=Path, required=True)
@@ -1282,7 +1345,8 @@ def main():
         if args.command == 'freeze':
             freeze(directory, read(args.config) if args.config else None, read(args.suite) if args.suite else None,
                    read(args.contract) if args.contract else None,
-                   read(args.suite.parent/'provenance.json') if args.suite and (args.suite.parent/'provenance.json').exists() else None)
+                   read(args.suite.parent/'provenance.json') if args.suite and (args.suite.parent/'provenance.json').exists() else None,
+                   setup_seconds=args.setup_seconds)
         elif args.command == 'stop':
             write(directory/'STOP.json', {'requested': time.time()})
         elif args.command == 'status':
@@ -1311,7 +1375,7 @@ def main():
                     if args.command == 'recover':
                         arm.recover()
                     elif args.command == 'run':
-                        arm.run()
+                        arm.run(resume=args.resume)
                     else:
                         from .study_transfer import evaluate_pair
                         final = arm.root/'snapshots'/f'round-{arm.s["round"]-1:04d}'

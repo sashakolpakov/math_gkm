@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from tests.planner_fixture import PlannerFixture
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -76,14 +77,13 @@ class Pure(Retained):
     def test_charged_repair_new_request_and_next_researcher(self):
         # Deterministic transport at Arm.call boundary; no model is called.
         state=policy.initial('exploration'); calls=[]; charged=[]
-        arm=SimpleNamespace(root=self.base,p=DEFAULT)
+        arm=PlannerFixture(self.base, DEFAULT)
         def call(key,role,req,workspace=None,readonly=False):
             calls.append((key,role,copy.deepcopy(req))); charged.append(DEFAULT['call_seconds'])
             payload={'agenda':'malformed'} if len(calls)==1 else ordinary()
-            receipt=dict(outcome='completed',payload=payload,elapsed_seconds=0,request_id=key)
-            write(self.base/'jobs'/key/'final.json',dict(payload_json=payload))
-            write(self.base/'jobs'/key/'receipt.json',receipt)
-            return receipt
+            if role == 'proposer':
+                return arm.respond(key, req, workspace, payload)
+            return dict(outcome='completed',payload=payload,elapsed_seconds=0,request_id=key)
         arm.call=call
         staged,c=Arm.plan_with_repair(arm,'plan-0',{},state,self.base,0,DEFAULT)
         original=sha(self.base/'jobs/plan-0/final.json')
@@ -95,7 +95,7 @@ class Pure(Retained):
         self.assertEqual(calls[-1][1],'researcher')
         self.assertEqual(original,sha(self.base/'jobs/plan-0/final.json'))
         # Exhaustion is operational, with a durable failure record.
-        arm.call=lambda key,*args,**kw: dict(outcome='completed',payload={'agenda':False})
+        arm.call=lambda key,role,req,ws,readonly: arm.respond(key,req,ws,{'agenda':False})
         with self.assertRaises(Invalid): Arm.plan_with_repair(arm,'exhaust',{},state,self.base,0,DEFAULT)
         self.assertTrue((self.base/'repair-failures/exhaust.json').exists())
 

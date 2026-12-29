@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from tests.planner_fixture import PlannerFixture
 from unittest.mock import patch
 from machinery import study,study_policy as policy,study_context as ctx,study_worker
 from machinery.study_common import Invalid,canonical,digest,read,write,sha,REASONING_EFFORT
@@ -82,7 +83,7 @@ class TransportFixtures(unittest.TestCase):
         self.assertFalse((self.base/'history').exists())
 
     def test_mandatory_context_overflow_fails_without_truncation_or_file(self):
-        req=request(large=True);req['remaining_obligations']['leaf']['statement']='y'*900000
+        req=request(large=True);req['remaining_obligations']['leaf']['statement']='y'*ctx.CONTEXT_BYTE_LIMIT
         with self.assertRaises(ctx.PromptContextLimit):ctx.prepare_prompt(req,self.base,'proposer',policy.prompt)
         self.assertFalse((self.base/'history').exists())
 
@@ -137,7 +138,7 @@ class TransportFixtures(unittest.TestCase):
         arm=SimpleNamespace(root=self.base/'arm',workspace=self.base,study=self.base,p=copy.deepcopy(study.DEFAULT),
             ensure_deployment=lambda:None,permitted=lambda *args:True)
         arm.root.mkdir();arm.reserve=lambda *args: self.fail('preflight must precede charging')
-        req=request(large=True);req['remaining_obligations']['leaf']['statement']='y'*900000
+        req=request(large=True);req['remaining_obligations']['leaf']['statement']='y'*ctx.CONTEXT_BYTE_LIMIT
         with patch('machinery.study.subprocess.Popen',side_effect=AssertionError('no worker')):
             with self.assertRaises(ctx.PromptContextLimit):study.Arm.call(arm,'too-large','proposer',req)
         self.assertFalse((arm.root/'jobs/too-large').exists())
@@ -159,7 +160,8 @@ class RecoveryFixtures(unittest.TestCase):
         write(self.job/'spec.json',dict(request_id=self.key,role='proposer',readonly=True,workspace=str(self.workspace),seconds=self.p['call_seconds']))
         (self.job/'events.jsonl').write_text('{"error":"input_too_large"}\n');(self.job/'stderr.log').write_text('');(self.job/'prompt.txt').write_text('x'*1048577)
         self.s=dict(round=30,phase='research',status='active',failures=1,policy_trials=0,research=policy.initial('exploration'),calls=1,meta_calls=1,seconds=self.p['call_seconds'],reservations={'call-'+self.key:self.p['call_seconds']},budget_pools={},counted_jobs=[self.key],receipts=[str(self.job)],receipt_hashes={str(self.job):digest(self.receipt)},active=None,active_intent=None,resolution=None)
-        self.arm=SimpleNamespace(study=self.study,root=self.root,mode='exploration',p=self.p,s=self.s)
+        self.arm=PlannerFixture(self.root, self.p, self.s)
+        self.arm.study=self.study; self.arm.mode='exploration'
         self.grant=dict(schema='math-gkm.closed-proposer-recovery.v1',study=str(self.study.resolve()),arm='exploration',failed_request_id=self.key,next_request_id=self.key+'-repair-1',request_binding=digest(self.full),receipt_binding=digest(self.receipt),receipt_file_sha256=sha(self.job/'receipt.json'),spec_sha256=sha(self.job/'spec.json'),events_sha256=sha(self.job/'events.jsonl'),stderr_sha256=sha(self.job/'stderr.log'),old_implementation_sha256='bac1b8f622077e362fc2d078e87bab3bad4114882700d722b09498f3481878fa',implementation_sha256=digest({'neutral':'implementation'}),old_seal_sha256='a'*64,stopped_state_sha256='b'*64,recovery_projection_sha256=digest(ctx.recovery_projection(self.s)),no_model_started=True,native_cleanup_verified=True,classification='closed_input_too_large_no_model')
         self.grant_path=self.base/'.bootstrap/recovery.json'
         self.grant['revision_core']={'previous_source':self.grant['old_implementation_sha256'],'next_source':self.grant['implementation_sha256']}
@@ -228,12 +230,10 @@ class RecoveryFixtures(unittest.TestCase):
             calls.append(key)
             if key==self.key:return self.receipt
             self.assertEqual(key,self.key+'-repair-1');new_charges.append(self.p['call_seconds'])
-            result=dict(outcome='completed',returncode=0,payload=plan(),request_id=key)
-            write(self.root/'jobs'/key/'final.json',{'request_id':key,'payload_json':json.dumps(plan())})
-            return result
+            return self.arm.respond(key, req, workspace, plan())
         self.arm.call=call
         staged,commitment=study.Arm.plan_with_repair(self.arm,self.key,self.req,self.s['research'],self.workspace,30,self.p)
-        self.assertEqual(calls,[self.key,self.key+'-repair-1']);self.assertEqual(new_charges,[self.p['call_seconds']])
+        self.assertEqual(calls,[self.key+'-repair-1']);self.assertEqual(new_charges,[self.p['call_seconds']])
         self.assertEqual(self.s['reservations']['call-'+self.key],self.p['call_seconds']);self.assertEqual(sha(self.job/'receipt.json'),original)
         self.assertEqual(staged['knowledge'],{});self.assertIsNone(commitment['trial'])
 
